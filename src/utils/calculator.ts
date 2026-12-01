@@ -103,7 +103,13 @@ export function checkShiftOverlap(
 
   for (const s of allShifts) {
     if (excludeId && s.id === excludeId) continue;
-    if (s.dataGrezza === dataGrezza && s.tipoGiorno !== 'ferie') {
+    if (
+      s.dataGrezza === dataGrezza &&
+      s.tipoGiorno !== 'ferie' &&
+      !s.isFerie &&
+      s.tipoGiorno !== 'malattia' &&
+      !s.isMalattia
+    ) {
       const existStart = timeToMinutes(s.orarioInizio);
       let existEnd = timeToMinutes(s.orarioFine);
       if (existEnd <= existStart) existEnd += 24 * 60;
@@ -117,16 +123,78 @@ export function checkShiftOverlap(
 }
 
 /**
+ * Verifica che nello stesso giorno non vengano combinati insieme turni di lavoro, ferie o malattia.
+ * Restituisce un messaggio descrittivo del conflitto oppure null se l'inserimento è consentito.
+ */
+export function checkDayTypeConflict(
+  allShifts: Shift[],
+  dataGrezza: string,
+  targetMode: 'turno' | 'ferie' | 'malattia',
+  excludeId?: string
+): string | null {
+  if (!dataGrezza) return null;
+
+  const sameDayEntries = allShifts.filter(
+    (s) => s.dataGrezza === dataGrezza && (!excludeId || s.id !== excludeId)
+  );
+  if (sameDayEntries.length === 0) return null;
+
+  const hasFerie = sameDayEntries.some((s) => s.tipoGiorno === 'ferie' || s.isFerie);
+  const hasMalattia = sameDayEntries.some(
+    (s) => s.tipoGiorno !== 'ferie' && !s.isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia)
+  );
+  const hasWorkShift = sameDayEntries.some(
+    (s) => s.tipoGiorno !== 'ferie' && !s.isFerie && s.tipoGiorno !== 'malattia' && !s.isMalattia
+  );
+
+  if (targetMode === 'turno') {
+    if (hasFerie) {
+      return 'In questa data è già registrata una giornata di Ferie. Non puoi aggiungere un turno di lavoro nello stesso giorno.';
+    }
+    if (hasMalattia) {
+      return 'In questa data è già registrata una giornata di Malattia. Non puoi aggiungere un turno di lavoro nello stesso giorno.';
+    }
+    return null;
+  }
+
+  if (targetMode === 'ferie') {
+    if (hasFerie) {
+      return 'In questa data è già presente una registrazione di Ferie.';
+    }
+    if (hasMalattia) {
+      return 'In questa data è già registrata una giornata di Malattia. Non puoi aggiungere Ferie nello stesso giorno.';
+    }
+    if (hasWorkShift) {
+      return 'In questa data è già presente un turno di lavoro. Non puoi aggiungere Ferie nello stesso giorno.';
+    }
+  }
+
+  if (targetMode === 'malattia') {
+    if (hasMalattia) {
+      return 'In questa data è già presente una registrazione di Malattia.';
+    }
+    if (hasFerie) {
+      return 'In questa data è già registrata una giornata di Ferie. Non puoi aggiungere Malattia nello stesso giorno.';
+    }
+    if (hasWorkShift) {
+      return 'In questa data è già presente un turno di lavoro. Non puoi aggiungere Malattia nello stesso giorno.';
+    }
+  }
+
+  return null;
+}
+
+/**
  * Calcola tutti i valori di un turno o giorno di ferie e ritorna l'oggetto Shift completo
  */
 export function calculateCustomHourlySurchargesTotal(
   oreTotali: number,
-  isFerie: boolean,
+  isAbsence: boolean,
   activeIds: string[] | undefined,
   config: ContractConfig
 ): { activeIds: string[]; totalLordo: number } {
   if (
-    isFerie ||
+    isAbsence ||
     oreTotali <= 0 ||
     !config.maggiorazioniOrariePersonalizzate ||
     config.maggiorazioniOrariePersonalizzate.length === 0
@@ -157,6 +225,7 @@ export function computeShiftData(
     nomeFestivita?: string;
     note?: string;
     isFerie?: boolean;
+    isMalattia?: boolean;
     oreTotaliCustom?: number;
     maggiorazioniOrarieAttive?: string[];
   },
@@ -172,8 +241,10 @@ export function computeShiftData(
     note,
   } = params;
 
-  // Rilevazione se si tratta di ferie
-  const isFerie = params.isFerie || params.tipoGiorno === 'ferie';
+  // Rilevazione se si tratta di ferie o malattia
+  const isFerie = Boolean(params.isFerie || params.tipoGiorno === 'ferie');
+  const isMalattia = !isFerie && Boolean(params.isMalattia || params.tipoGiorno === 'malattia');
+  const isAbsence = isFerie || isMalattia;
 
   // Rilevazione festività e domenica basata sul calendario reale della data del turno
   const autoDayInfo = checkDayTypeInfo(dataGrezza);
@@ -182,6 +253,8 @@ export function computeShiftData(
 
   if (isFerie) {
     tipoGiorno = 'ferie';
+  } else if (isMalattia) {
+    tipoGiorno = 'malattia';
   } else if (autoDayInfo.isHoliday) {
     tipoGiorno = 'festivo';
     nomeFestivita = autoDayInfo.holidayName;
@@ -208,7 +281,21 @@ export function computeShiftData(
   let oreTotali = 0;
   let oreNotturne = 0;
 
-  if (isFerie) {
+  if (isMalattia) {
+    // Per la malattia, l'utente inserisce le ore che avrebbe dovuto lavorare
+    if (params.oreTotaliCustom !== undefined) {
+      oreTotali = Number(Math.max(0, params.oreTotaliCustom).toFixed(2));
+    } else if (orarioInizio && orarioFine && orarioInizio !== orarioFine) {
+      const startMin = timeToMinutes(orarioInizio);
+      let endMin = timeToMinutes(orarioFine);
+      if (endMin <= startMin) endMin += 24 * 60;
+      const minutiLavoratiNetto = Math.max(0, endMin - startMin - pausaMinuti);
+      oreTotali = Number((minutiLavoratiNetto / 60).toFixed(2));
+    } else {
+      oreTotali = Number(((config.oreSettimanali || 24) / 5).toFixed(2));
+    }
+    oreNotturne = 0;
+  } else if (isFerie) {
     // Per le ferie, se sono specificate ore personalizzate usa quelle, altrimenti calcola da orari o usa il monte ore giornaliero
     if (params.oreTotaliCustom !== undefined && params.oreTotaliCustom > 0) {
       oreTotali = Number(params.oreTotaliCustom.toFixed(2));
@@ -286,8 +373,8 @@ export function computeShiftData(
   let oreSupplementari = 0;
   const sogliaSettimanale = config.oreSettimanali || 24;
 
-  if (isFerie) {
-    // Le ferie non prendono maggiorazione straordinario di per sé, ma contano per il monte ore
+  if (isAbsence) {
+    // Ferie e malattia non prendono maggiorazione straordinario di per sé, ma contano per il monte ore settimanale
     oreSupplementari = 0;
   } else if (oreTotali === 0) {
     // Nessun orario o 0 ore: nessun calcolo di straordinario
@@ -340,12 +427,12 @@ export function computeShiftData(
 
   // Calcolo guadagni lordi
   const guadagnoBase = Number((oreTotali * config.pagaBaseOraria).toFixed(2));
-  const guadagnoNotturno = isFerie
+  const guadagnoNotturno = isAbsence
     ? 0
     : Number(((oreNotturne + (oreNotturneRiportate || 0)) * config.bonusNotturno).toFixed(2));
 
   let guadagnoFestivoDomenicale = 0;
-  if (!isFerie) {
+  if (!isAbsence) {
     if (tipoGiorno === 'domenica') {
       guadagnoFestivoDomenicale = Number((oreTotali * config.bonusDomenicale).toFixed(2));
     } else if (tipoGiorno === 'festivo') {
@@ -355,7 +442,7 @@ export function computeShiftData(
 
   const customSurchargesResult = calculateCustomHourlySurchargesTotal(
     oreTotali,
-    isFerie,
+    isAbsence,
     params.maggiorazioniOrarieAttive,
     config
   );
@@ -383,13 +470,19 @@ export function computeShiftData(
   return {
     id,
     dataGrezza,
-    orarioInizio: isFerie && !orarioInizio ? '09:00' : orarioInizio,
-    orarioFine: isFerie && !orarioFine ? '17:00' : orarioFine,
-    pausaMinuti: isFerie ? 0 : pausaMinuti,
+    orarioInizio: isAbsence && !orarioInizio ? '09:00' : orarioInizio,
+    orarioFine: isAbsence && !orarioFine ? '17:00' : orarioFine,
+    pausaMinuti: isAbsence ? 0 : pausaMinuti,
     tipoGiorno,
     nomeFestivita,
-    note: isFerie && !sanitizedNote ? 'Ferie / Permesso retribuito' : sanitizedNote,
+    note:
+      isFerie && !sanitizedNote
+        ? 'Ferie / Permesso retribuito'
+        : isMalattia && !sanitizedNote
+        ? 'Giornata di Malattia'
+        : sanitizedNote,
     isFerie,
+    isMalattia,
     maggiorazioniOrarieAttive: customSurchargesResult.activeIds,
     guadagnoMaggiorazioniOrarie,
     oreTotali,
@@ -447,7 +540,9 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
 
     // Calcoliamo prima i dati base (ore totali, ore notturne, paga base, festivo) per ciascun turno
     const processedWeekShifts: Shift[] = weekShifts.map((s) => {
-      const isFerie = s.isFerie || s.tipoGiorno === 'ferie';
+      const isFerie = Boolean(s.isFerie || s.tipoGiorno === 'ferie');
+      const isMalattia = !isFerie && Boolean(s.isMalattia || s.tipoGiorno === 'malattia');
+      const isAbsence = isFerie || isMalattia;
       const autoDayInfo = checkDayTypeInfo(s.dataGrezza);
 
       // Determinazione rigorosa del tipo di giorno basata sul calendario reale
@@ -456,6 +551,8 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
 
       if (isFerie) {
         tipoGiorno = 'ferie';
+      } else if (isMalattia) {
+        tipoGiorno = 'malattia';
       } else if (autoDayInfo.isHoliday) {
         tipoGiorno = 'festivo';
         nomeFestivita = autoDayInfo.holidayName;
@@ -483,7 +580,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
       let oreTotali = s.oreTotali;
       let oreNotturne = 0;
 
-      if (isFerie) {
+      if (isAbsence) {
         oreTotali = s.oreTotali > 0 ? s.oreTotali : Number(((config.oreSettimanali || 24) / 5).toFixed(2));
         oreNotturne = 0;
       } else {
@@ -491,6 +588,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
         let endMin = timeToMinutes(s.orarioFine);
         if (endMin <= startMin) endMin += 24 * 60;
         const minutiNetto = Math.max(0, endMin - startMin - (s.pausaMinuti || 0));
+        oreTotali = Number((minutiNetto / 60).toFixed(2));
         oreNotturne = calculateNightHours(
           startMin,
           endMin,
@@ -501,10 +599,10 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
       }
 
       const guadagnoBase = Number((oreTotali * config.pagaBaseOraria).toFixed(2));
-      const guadagnoNotturno = isFerie ? 0 : Number((oreNotturne * config.bonusNotturno).toFixed(2));
+      const guadagnoNotturno = isAbsence ? 0 : Number((oreNotturne * config.bonusNotturno).toFixed(2));
       
       let guadagnoFestivoDomenicale = 0;
-      if (!isFerie) {
+      if (!isAbsence) {
         if (tipoGiorno === 'domenica') {
           guadagnoFestivoDomenicale = Number((oreTotali * config.bonusDomenicale).toFixed(2));
         } else if (tipoGiorno === 'festivo') {
@@ -514,7 +612,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
 
       const customSurchargesResult = calculateCustomHourlySurchargesTotal(
         oreTotali,
-        isFerie,
+        isAbsence,
         s.maggiorazioniOrarieAttive,
         config
       );
@@ -524,6 +622,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
         ...s,
         note: cleanNote,
         isFerie,
+        isMalattia,
         tipoGiorno,
         nomeFestivita,
         oreTotali,
@@ -565,7 +664,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
         s.oreSupplementariRiportate = undefined;
 
         let shiftOvertime = 0;
-        if (!s.isFerie) {
+        if (!s.isFerie && !s.isMalattia) {
           if (accumulatedHours >= sogliaSettimanale) {
             shiftOvertime = s.oreTotali;
           } else if (accumulatedHours + s.oreTotali > sogliaSettimanale) {
@@ -592,7 +691,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
       const naturalOvertimePerShift = new Map<string, number>();
       for (const s of processedWeekShifts) {
         let naturalOt = 0;
-        if (!s.isFerie) {
+        if (!s.isFerie && !s.isMalattia) {
           if (accumulatedHoursWeek >= sogliaSettimanale) {
             naturalOt = s.oreTotali;
           } else if (accumulatedHoursWeek + s.oreTotali > sogliaSettimanale) {
@@ -604,8 +703,8 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
       }
 
       // Totale ore notturne lavorate nell'intera settimana
-      const totalWeekNightHours = Number(processedWeekShifts.reduce((acc, s) => acc + (s.isFerie ? 0 : s.oreNotturne), 0).toFixed(2));
-      const nightHoursMonth1 = Number(month1Shifts.reduce((acc, s) => acc + (s.isFerie ? 0 : s.oreNotturne), 0).toFixed(2));
+      const totalWeekNightHours = Number(processedWeekShifts.reduce((acc, s) => acc + (s.isFerie || s.isMalattia ? 0 : s.oreNotturne), 0).toFixed(2));
+      const nightHoursMonth1 = Number(month1Shifts.reduce((acc, s) => acc + (s.isFerie || s.isMalattia ? 0 : s.oreNotturne), 0).toFixed(2));
 
       if (month2Shifts.length > 0) {
         // I turni del primo mese ricevono 0 straordinario e 0 notturno (vengono spostati al secondo mese)
@@ -634,7 +733,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
         // così la targhetta del turno mostra solo le sue ore (es. 3.5h anziché 7h), senza sommare quelle del mese prima.
         // Le ore del mese prima vengono salvate in oreNotturneRiportate e oreSupplementariRiportate sul primo turno utile del secondo mese
         // e vengono regolarmente liquidate nei totali lordi/netti del mese.
-        const targetShifts = month2Shifts.filter((s) => !s.isFerie);
+        const targetShifts = month2Shifts.filter((s) => !s.isFerie && !s.isMalattia);
         const shiftToReceive = targetShifts.length > 0 ? targetShifts[0] : month2Shifts[0];
 
         for (let i = 0; i < month2Shifts.length; i++) {
@@ -660,7 +759,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
           const extraSupp = s.oreSupplementariRiportate || 0;
 
           s.guadagnoSupplementare = Number(((s.oreSupplementari + extraSupp) * config.bonusSupplementare).toFixed(2));
-          s.guadagnoNotturno = s.isFerie ? 0 : Number(((s.oreNotturne + extraNight) * config.bonusNotturno).toFixed(2));
+          s.guadagnoNotturno = s.isFerie || s.isMalattia ? 0 : Number(((s.oreNotturne + extraNight) * config.bonusNotturno).toFixed(2));
 
           s.guadagnoTotaleLordo = Number((s.guadagnoBase + s.guadagnoNotturno + s.guadagnoFestivoDomenicale + s.guadagnoSupplementare + (s.guadagnoMaggiorazioniOrarie || 0)).toFixed(2));
           s.guadagnoTotaleNettoStimato = Number((s.guadagnoTotaleLordo * (1 - aliquotaNetto / 100)).toFixed(2));
@@ -674,7 +773,7 @@ export function recalculateAllShifts(shifts: Shift[], config: ContractConfig): S
           s.oreNotturneDifferite = undefined;
           s.oreSupplementariDifferite = undefined;
           let shiftOvertime = 0;
-          if (!s.isFerie) {
+          if (!s.isFerie && !s.isMalattia) {
             if (accumulatedHours >= sogliaSettimanale) {
               shiftOvertime = s.oreTotali;
             } else if (accumulatedHours + s.oreTotali > sogliaSettimanale) {

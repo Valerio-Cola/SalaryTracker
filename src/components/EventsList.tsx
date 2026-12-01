@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AppEvent, EventCategory } from '../types';
+import { AppEvent, EventCategory, CustomEventCategory } from '../types';
 import {
   Calendar,
   Clock,
@@ -21,9 +21,11 @@ import {
 } from 'lucide-react';
 import { COLOR_CLASSES } from './EventsSummaryCard';
 import { resolveEventColor, resolveCategoryInfo } from '../utils/eventTheme';
+import { getStoredCustomCategories } from '../utils/storage';
 
 interface EventsListProps {
   events: AppEvent[];
+  customCategories?: CustomEventCategory[];
   onEditEvent: (event: AppEvent) => void;
   onDeleteEvent: (eventId: string) => void;
   onOpenAddEvent: (dateIso?: string) => void;
@@ -45,12 +47,14 @@ const CATEGORY_FILTERS: { id: 'all' | EventCategory; label: string; icon: React.
 
 export const EventsList: React.FC<EventsListProps> = ({
   events,
+  customCategories,
   onEditEvent,
   onDeleteEvent,
   onOpenAddEvent,
   monthTitle,
   currentMonthKey,
 }) => {
+  const activeCustomCategories = customCategories ?? getStoredCustomCategories();
   const [selectedCategory, setSelectedCategory] = useState<'all' | EventCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterScope, setFilterScope] = useState<'month' | 'all'>('month');
@@ -175,6 +179,23 @@ export const EventsList: React.FC<EventsListProps> = ({
               </button>
             );
           })}
+          {activeCustomCategories.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all shrink-0 cursor-pointer ${
+                  isSelected
+                    ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <span>{cat.emoji}</span>
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -202,7 +223,7 @@ export const EventsList: React.FC<EventsListProps> = ({
         <div className="space-y-2.5">
           {filteredEvents.map((ev) => {
             const colorTheme = resolveEventColor(ev.colore);
-            const catInfo = resolveCategoryInfo(ev.categoria, [], ev.emoji);
+            const catInfo = resolveCategoryInfo(ev.categoria, activeCustomCategories, ev.emoji);
             const diffInfo = getDaysDiffText(ev.data);
             const [y, m, d] = ev.data.split('-').map(Number);
             const dateObj = new Date(Date.UTC(y, m - 1, d));

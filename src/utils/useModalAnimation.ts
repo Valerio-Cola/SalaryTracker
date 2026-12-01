@@ -17,7 +17,7 @@ export function useModalAnimation({
   const [isExiting, setIsExiting] = useState(false);
   const isClosingRef = useRef(false);
 
-  // Blocco dello scroll del documento con compensazione della barra di scorrimento per evitare lo "scattino" orizzontale
+  // Blocco dello scroll del documento senza alterare il colore della barra laterale
   useEffect(() => {
     if (!isOpen) {
       setIsMounted(false);
@@ -28,17 +28,11 @@ export function useModalAnimation({
 
     let originalBodyOverflow = '';
     let originalBodyOverscroll = '';
-    let originalBodyPaddingRight = '';
 
     if (lockScroll && typeof document !== 'undefined') {
-      const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
       originalBodyOverflow = document.body.style.overflow;
       originalBodyOverscroll = document.body.style.overscrollBehavior;
-      originalBodyPaddingRight = document.body.style.paddingRight;
 
-      if (scrollbarWidth > 0) {
-        document.body.style.paddingRight = `${scrollbarWidth}px`;
-      }
       document.body.style.overflow = 'hidden';
       document.body.style.overscrollBehavior = 'none';
     }
@@ -52,7 +46,6 @@ export function useModalAnimation({
       if (lockScroll && typeof document !== 'undefined') {
         document.body.style.overflow = originalBodyOverflow || '';
         document.body.style.overscrollBehavior = originalBodyOverscroll || '';
-        document.body.style.paddingRight = originalBodyPaddingRight || '';
         document.documentElement.style.overflow = '';
       }
     };

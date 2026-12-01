@@ -1,4 +1,4 @@
-export type DayType = 'feriale' | 'domenica' | 'festivo' | 'ferie';
+export type DayType = 'feriale' | 'domenica' | 'festivo' | 'ferie' | 'malattia';
 
 export interface CustomAllowance {
   id: string;
@@ -81,6 +81,7 @@ export interface Shift {
   nomeFestivita?: string; // es. "Pasquetta", "25 Aprile"
   note?: string; // es. "Chiusura cassa"
   isFerie?: boolean; // true se giorno di ferie/permesso
+  isMalattia?: boolean; // true se giorno di malattia
   
   // Maggiorazioni orarie personalizzate attive per questo specifico turno (array di id)
   maggiorazioniOrarieAttive?: string[];

@@ -5,6 +5,7 @@
 html {
   font-size: 16.5px;
   -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -12,6 +13,11 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background-color: #f1f5f9;
+}
+
+html.dark body {
+  background-color: #020617;
 }
 
 * {

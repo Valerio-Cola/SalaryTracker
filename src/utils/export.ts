@@ -63,16 +63,17 @@ export function exportShiftsToCsv(shifts: Shift[], monthTitle: string = 'Turni')
     const formattedDate = d.toLocaleDateString('it-IT');
 
     const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+    const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
     return [
       `"${formattedDate}"`,
       `"${dayName}"`,
-      isFerie ? '"Ferie"' : `"${s.orarioInizio}"`,
-      isFerie ? '"Ferie"' : `"${s.orarioFine}"`,
-      isFerie ? 0 : s.pausaMinuti,
+      isFerie ? '"Ferie"' : isMalattia ? '"Malattia"' : `"${s.orarioInizio}"`,
+      isFerie ? '"Ferie"' : isMalattia ? '"Malattia"' : `"${s.orarioFine}"`,
+      isFerie || isMalattia ? 0 : s.pausaMinuti,
       s.oreTotali.toString().replace('.', ','),
       s.oreNotturne.toString().replace('.', ','),
       s.oreSupplementari.toString().replace('.', ','),
-      isFerie ? '"Ferie / ROL"' : `"${s.tipoGiorno}"`,
+      isFerie ? '"Ferie / ROL"' : isMalattia ? '"Malattia"' : `"${s.tipoGiorno}"`,
       `"${(s.note || '').replace(/"/g, '""')}"`,
       s.guadagnoBase.toString().replace('.', ','),
       s.guadagnoNotturno.toString().replace('.', ','),
@@ -144,14 +145,15 @@ export function printMonthlyReport(
         month: '2-digit',
       });
       const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+      const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
       return `
         <tr>
           <td><strong>${dateFormatted}</strong></td>
-          <td>${isFerie ? '🏖️ Ferie' : `${s.orarioInizio} - ${s.orarioFine}`}</td>
+          <td>${isFerie ? '🏖️ Ferie' : isMalattia ? '🤒 Malattia' : `${s.orarioInizio} - ${s.orarioFine}`}</td>
           <td>${s.oreTotali.toFixed(2)} h</td>
           <td>${s.oreNotturne > 0 ? s.oreNotturne.toFixed(2) + ' h' : '-'}</td>
           <td>${s.oreSupplementari > 0 ? s.oreSupplementari.toFixed(2) + ' h' : '-'}</td>
-          <td style="text-transform: capitalize;">${isFerie ? 'Ferie / ROL' : s.tipoGiorno}</td>
+          <td style="text-transform: capitalize;">${isFerie ? 'Ferie / ROL' : isMalattia ? 'Malattia' : s.tipoGiorno}</td>
           <td><strong>€ ${s.guadagnoTotaleLordo.toFixed(2)}</strong></td>
         </tr>
       `;
@@ -264,8 +266,9 @@ export function exportShiftsToGoogleCalendar(shifts: Shift[], monthTitle: string
 
   const events = shifts.map((s) => {
     const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+    const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
     
-    if (isFerie) {
+    if (isFerie || isMalattia) {
       const [y, m, d] = s.dataGrezza.split('-');
       const nextDay = new Date(Number(y), Number(m) - 1, Number(d) + 1);
       const nextDayStr = `${nextDay.getFullYear()}${pad(nextDay.getMonth() + 1)}${pad(nextDay.getDate())}`;
@@ -273,12 +276,14 @@ export function exportShiftsToGoogleCalendar(shifts: Shift[], monthTitle: string
       
       return [
         'BEGIN:VEVENT',
-        `UID:${s.id || Date.now()}_ferie@salarytracker`,
+        `UID:${s.id || Date.now()}_${isFerie ? 'ferie' : 'malattia'}@salarytracker`,
         `DTSTAMP:${nowIcs}`,
         `DTSTART;VALUE=DATE:${dtStart}`,
         `DTEND;VALUE=DATE:${nextDayStr}`,
-        'SUMMARY:🏖️ Ferie / ROL',
-        `DESCRIPTION:Giorno di Ferie (${s.oreTotali}h). Stima Lordo: €${Math.round(s.guadagnoTotaleLordo)}`,
+        isFerie ? 'SUMMARY:🏖️ Ferie / ROL' : 'SUMMARY:🤒 Malattia',
+        isFerie
+          ? `DESCRIPTION:Giorno di Ferie (${s.oreTotali}h). Stima Lordo: €${Math.round(s.guadagnoTotaleLordo)}`
+          : `DESCRIPTION:Giorno di Malattia (${s.oreTotali}h). Stima Lordo: €${Math.round(s.guadagnoTotaleLordo)}`,
         'STATUS:CONFIRMED',
         'END:VEVENT',
       ].join('\r\n');

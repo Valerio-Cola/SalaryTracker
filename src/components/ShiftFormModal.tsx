@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Shift, ContractConfig, DayType, QuickTemplate, Expense } from '../types';
 import { checkDayTypeInfo } from '../utils/holidays';
-import { computeShiftData, checkShiftOverlap } from '../utils/calculator';
+import { computeShiftData, checkShiftOverlap, checkDayTypeConflict } from '../utils/calculator';
 import {
   X,
   Calendar,
@@ -16,6 +16,7 @@ import {
   Briefcase,
   Sparkles,
   Receipt,
+  Thermometer,
 } from 'lucide-react';
 import { SurchargeIcon } from '../utils/surchargeIcons';
 import { useModalAnimation } from '../utils/useModalAnimation';
@@ -53,10 +54,12 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
     return `${y}-${m}-${day}`;
   };
 
-  const standardDailyHours = Number(((config.oreSettimanali || 24) / 5).toFixed(2));
-
-  const [entryMode, setEntryMode] = useState<'turno' | 'ferie' | 'spesa'>(
-    shiftToEdit?.tipoGiorno === 'ferie' || shiftToEdit?.isFerie ? 'ferie' : 'turno'
+  const [entryMode, setEntryMode] = useState<'turno' | 'ferie' | 'malattia' | 'spesa'>(
+    shiftToEdit?.tipoGiorno === 'ferie' || shiftToEdit?.isFerie
+      ? 'ferie'
+      : shiftToEdit?.tipoGiorno === 'malattia' || shiftToEdit?.isMalattia
+      ? 'malattia'
+      : 'turno'
   );
 
   const [dataGrezza, setDataGrezza] = useState<string>(
@@ -83,6 +86,11 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
       ? shiftToEdit.oreTotali
       : 0
   );
+  const [oreMalattiaCustom, setOreMalattiaCustom] = useState<number>(
+    shiftToEdit && (shiftToEdit.isMalattia || shiftToEdit.tipoGiorno === 'malattia')
+      ? shiftToEdit.oreTotali
+      : 0
+  );
   const [maggiorazioniAttive, setMaggiorazioniAttive] = useState<string[]>(
     shiftToEdit?.maggiorazioniOrarieAttive || []
   );
@@ -96,7 +104,8 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
   useEffect(() => {
     if (shiftToEdit) {
       const isVacation = shiftToEdit.tipoGiorno === 'ferie' || !!shiftToEdit.isFerie;
-      setEntryMode(isVacation ? 'ferie' : 'turno');
+      const isSick = !isVacation && (shiftToEdit.tipoGiorno === 'malattia' || !!shiftToEdit.isMalattia);
+      setEntryMode(isVacation ? 'ferie' : isSick ? 'malattia' : 'turno');
       setDataGrezza(shiftToEdit.dataGrezza);
       setOrarioInizio(shiftToEdit.orarioInizio || '');
       setOrarioFine(shiftToEdit.orarioFine || '');
@@ -106,6 +115,9 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
       const dateInfo = checkDayTypeInfo(shiftToEdit.dataGrezza);
       if (isVacation) {
         setTipoGiorno('ferie');
+        setNomeFestivita('');
+      } else if (isSick) {
+        setTipoGiorno('malattia');
         setNomeFestivita('');
       } else if (dateInfo.isHoliday) {
         setTipoGiorno('festivo');
@@ -129,7 +141,8 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
         noteVal = 'Chiusura serale';
       }
       setNote(noteVal);
-      setOreFerieCustom(shiftToEdit.oreTotali > 0 ? shiftToEdit.oreTotali : 0);
+      setOreFerieCustom(isVacation && shiftToEdit.oreTotali > 0 ? shiftToEdit.oreTotali : 0);
+      setOreMalattiaCustom(isSick && shiftToEdit.oreTotali > 0 ? shiftToEdit.oreTotali : 0);
     } else {
       const dateToUse = initialDate || getTodayIso();
       setEntryMode('turno');
@@ -139,6 +152,7 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
       setPausaMinuti(0);
       setNote('');
       setOreFerieCustom(0);
+      setOreMalattiaCustom(0);
       setMaggiorazioniAttive(
         (config.maggiorazioniOrariePersonalizzate || [])
           .filter((m) => m.applicaDefault)
@@ -160,7 +174,7 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
     }
   };
 
-  const handleModeChange = (mode: 'turno' | 'ferie' | 'spesa') => {
+  const handleModeChange = (mode: 'turno' | 'ferie' | 'malattia' | 'spesa') => {
     setEntryMode(mode);
     if (mode === 'spesa') {
       if (!categoriaSpesa) setCategoriaSpesa('Spesa');
@@ -170,12 +184,19 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
       setOrarioInizio('09:00');
       setOrarioFine('17:00');
       setPausaMinuti(0);
-      if (!note) setNote('Giorno di Ferie / Permesso');
+      if (!note || note === 'Giornata di Malattia') setNote('Giorno di Ferie / Permesso');
+    } else if (mode === 'malattia') {
+      setTipoGiorno('malattia');
+      setNomeFestivita('');
+      setOrarioInizio('09:00');
+      setOrarioFine('17:00');
+      setPausaMinuti(0);
+      if (!note || note === 'Giorno di Ferie / Permesso') setNote('Giornata di Malattia');
     } else {
       const info = checkDayTypeInfo(dataGrezza);
       setTipoGiorno(info.suggestedDayType);
       setNomeFestivita(info.holidayName || '');
-      if (note === 'Giorno di Ferie / Permesso') setNote('');
+      if (note === 'Giorno di Ferie / Permesso' || note === 'Giornata di Malattia') setNote('');
       if (!shiftToEdit) {
         setOrarioInizio('');
         setOrarioFine('');
@@ -195,8 +216,14 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
 
   if (!isOpen) return null;
 
+  const dayTypeConflict =
+    entryMode === 'spesa'
+      ? null
+      : checkDayTypeConflict(allShifts, dataGrezza, entryMode, shiftToEdit?.id);
+
   const isOverlap =
     entryMode === 'turno' &&
+    !dayTypeConflict &&
     orarioInizio &&
     orarioFine &&
     checkShiftOverlap(
@@ -207,19 +234,32 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
       shiftToEdit?.id
     );
 
+  const isAbsenceMode = entryMode === 'ferie' || entryMode === 'malattia';
+
   const previewShift: Shift = computeShiftData(
     {
       id: shiftToEdit ? shiftToEdit.id : `shift_${Date.now()}`,
       dataGrezza,
-      orarioInizio: entryMode === 'ferie' ? '09:00' : orarioInizio,
-      orarioFine: entryMode === 'ferie' ? '17:00' : orarioFine,
-      pausaMinuti: entryMode === 'ferie' ? 0 : pausaMinuti,
-      tipoGiorno: entryMode === 'ferie' ? 'ferie' : tipoGiorno,
-      nomeFestivita: entryMode === 'ferie' ? undefined : nomeFestivita,
+      orarioInizio: isAbsenceMode ? '09:00' : orarioInizio,
+      orarioFine: isAbsenceMode ? '17:00' : orarioFine,
+      pausaMinuti: isAbsenceMode ? 0 : pausaMinuti,
+      tipoGiorno:
+        entryMode === 'ferie'
+          ? 'ferie'
+          : entryMode === 'malattia'
+          ? 'malattia'
+          : tipoGiorno,
+      nomeFestivita: isAbsenceMode ? undefined : nomeFestivita,
       note,
       isFerie: entryMode === 'ferie',
-      oreTotaliCustom: entryMode === 'ferie' ? oreFerieCustom : undefined,
-      maggiorazioniOrarieAttive: entryMode === 'ferie' ? [] : maggiorazioniAttive,
+      isMalattia: entryMode === 'malattia',
+      oreTotaliCustom:
+        entryMode === 'ferie'
+          ? oreFerieCustom
+          : entryMode === 'malattia'
+          ? oreMalattiaCustom
+          : undefined,
+      maggiorazioniOrarieAttive: isAbsenceMode ? [] : maggiorazioniAttive,
     },
     config,
     allShifts
@@ -252,6 +292,14 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
         });
       }
       triggerClose();
+      return;
+    }
+
+    if (dayTypeConflict) {
+      return;
+    }
+
+    if (entryMode === 'malattia' && (!oreMalattiaCustom || oreMalattiaCustom <= 0)) {
       return;
     }
 
@@ -292,12 +340,16 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                 ? 'bg-rose-500/20 text-rose-400'
                 : entryMode === 'ferie'
                 ? 'bg-amber-500/20 text-amber-400'
+                : entryMode === 'malattia'
+                ? 'bg-teal-500/20 text-teal-400'
                 : 'bg-blue-500/20 text-blue-400'
             }`}>
               {entryMode === 'spesa' ? (
                 <Receipt className="w-5 h-5 text-rose-400" />
               ) : entryMode === 'ferie' ? (
                 <Palmtree className="w-5 h-5 text-amber-400" />
+              ) : entryMode === 'malattia' ? (
+                <Thermometer className="w-5 h-5 text-teal-400" />
               ) : (
                 <Clock className="w-5 h-5 text-blue-400" />
               )}
@@ -307,14 +359,24 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                 {entryMode === 'spesa'
                   ? 'Registra Nuova Spesa'
                   : shiftToEdit
-                  ? entryMode === 'ferie' ? 'Modifica Giorno di Ferie' : 'Modifica Turno'
-                  : entryMode === 'ferie' ? 'Registra Ferie / Permesso' : 'Aggiungi Nuovo Turno'}
+                  ? entryMode === 'ferie'
+                    ? 'Modifica Giorno di Ferie'
+                    : entryMode === 'malattia'
+                    ? 'Modifica Giorno di Malattia'
+                    : 'Modifica Turno'
+                  : entryMode === 'ferie'
+                  ? 'Registra Ferie / Permesso'
+                  : entryMode === 'malattia'
+                  ? 'Registra Malattia'
+                  : 'Aggiungi Nuovo Turno'}
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 font-medium">
                 {entryMode === 'spesa'
                   ? 'Inserisci importo, categoria e descrizione della spesa'
                   : entryMode === 'ferie'
                   ? 'Le ore di ferie contano nel monte ore settimanale contrattuale'
+                  : entryMode === 'malattia'
+                  ? 'Ore pagate a tariffa base e valide per il conteggio straordinari'
                   : 'Orari, pause e calcolo istantaneo di maggiorazioni'}
               </p>
             </div>
@@ -328,13 +390,13 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Selezione Modalità: Turno vs Ferie vs Spesa - Sticky */}
+        {/* Tab Selezione Modalità: Turno vs Ferie vs Malattia vs Spesa - Sticky */}
         <div className="p-3 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 shrink-0">
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 bg-slate-200 dark:bg-slate-900 p-1 rounded-xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 bg-slate-200 dark:bg-slate-900 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => handleModeChange('turno')}
-              className={`py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+              className={`py-2 px-1.5 sm:px-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
                 entryMode === 'turno'
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -347,7 +409,7 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
             <button
               type="button"
               onClick={() => handleModeChange('ferie')}
-              className={`py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+              className={`py-2 px-1.5 sm:px-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
                 entryMode === 'ferie'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -359,8 +421,21 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
 
             <button
               type="button"
+              onClick={() => handleModeChange('malattia')}
+              className={`py-2 px-1.5 sm:px-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+                entryMode === 'malattia'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Thermometer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">Malattia</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleModeChange('spesa')}
-              className={`py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+              className={`py-2 px-1.5 sm:px-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
                 entryMode === 'spesa'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -473,6 +548,14 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                 )}
               </div>
 
+              {/* Alert Conflitto Giorno (Turno / Ferie / Malattia non combinabili) */}
+              {dayTypeConflict && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-xl flex items-center gap-2 text-rose-800 dark:text-rose-200 text-xs font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>{dayTypeConflict}</span>
+                </div>
+              )}
+
           {/* Sezione SPECIFICA per FERIE */}
           {entryMode === 'ferie' ? (
             <div className="space-y-3">
@@ -484,8 +567,8 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                   <div className="relative w-36">
                     <input
                       type="number"
-                      step="0.5"
-                      min="0.5"
+                      step="0.01"
+                      min="0.25"
                       max="24"
                       required
                       placeholder="es. 4.8 o 8"
@@ -513,6 +596,49 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                   </p>
                   <p>
                     • <strong>Saldo Ferie Disponibili:</strong> Registrando questa giornata verrà scalato 1 giorno (o quota oraria corrispondente) dal contatore delle ferie maturate nel tuo riepilogo.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : entryMode === 'malattia' ? (
+            /* Sezione SPECIFICA per MALATTIA */
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Quante ore avresti dovuto lavorare in questa giornata?
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-36">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.1"
+                      max="24"
+                      required
+                      placeholder="es. 4, 6 o 8"
+                      value={oreMalattiaCustom || ''}
+                      onChange={(e) => setOreMalattiaCustom(parseFloat(e.target.value) || 0)}
+                      className="w-full p-2.5 text-base font-extrabold border border-teal-300 dark:border-teal-700 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-hidden bg-teal-50/50 dark:bg-teal-950/40 text-teal-950 dark:text-teal-200 text-center"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Informazione Regola Malattia */}
+              <div className="p-3.5 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/90 dark:border-teal-850 rounded-xl text-xs text-teal-950 dark:text-teal-200 space-y-2">
+                <div className="font-bold flex items-center gap-1.5 text-teal-900 dark:text-teal-300">
+                  <Info className="w-4 h-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                  Come funziona la Malattia nel calcolo:
+                </div>
+                <div className="text-[11px] leading-relaxed space-y-1.5 text-teal-900/90 dark:text-teal-200/90">
+                  <p>
+                    • <strong>Solo paga base oraria:</strong> Tutte le ore inserite vengono pagate esclusivamente con la paga base ordinaria{config.pagaBaseOraria > 0 && oreMalattiaCustom > 0 ? ` (€${config.pagaBaseOraria.toFixed(2)}/h) per un totale di +€${(oreMalattiaCustom * config.pagaBaseOraria).toFixed(2)} lordo` : config.pagaBaseOraria > 0 ? ` (€${config.pagaBaseOraria.toFixed(2)}/h)` : ''}. Anche se fossero stati turni notturni, festivi, domenicali o oltre soglia, non vengono applicate maggiorazioni.
+                  </p>
+                  <p>
+                    • <strong>Conteggio degli straordinari:</strong> Le ore di malattia concorrono comunque al completamento del monte ore contrattuale settimanale; eventuali turni lavorati nella stessa settimana oltre la soglia genereranno regolarmente straordinari.
+                  </p>
+                  <p>
+                    • <strong>Saldo Ferie invariato:</strong> La giornata di malattia non scala alcun giorno dal tuo saldo ferie.
                   </p>
                 </div>
               </div>
@@ -715,49 +841,82 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
           {/* Anteprima Live Guadagno Turno */}
           <div className="p-3.5 bg-slate-900 text-white rounded-xl space-y-2 border border-slate-800">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span>{entryMode === 'ferie' ? 'Riepilogo Ferie' : 'Riepilogo Calcolo Turno'}</span>
-              <span className={entryMode === 'ferie' ? 'text-amber-400 font-bold' : 'text-blue-400 font-bold'}>
-                {previewShift.oreTotali.toFixed(2)} {entryMode === 'ferie' ? 'ore ferie' : 'ore lavorate'}
+              <span>
+                {entryMode === 'ferie'
+                  ? 'Riepilogo Ferie'
+                  : entryMode === 'malattia'
+                  ? 'Riepilogo Malattia'
+                  : 'Riepilogo Calcolo Turno'}
+              </span>
+              <span
+                className={
+                  entryMode === 'ferie'
+                    ? 'text-amber-400 font-bold'
+                    : entryMode === 'malattia'
+                    ? 'text-teal-400 font-bold'
+                    : 'text-blue-400 font-bold'
+                }
+              >
+                {previewShift.oreTotali.toFixed(2)}{' '}
+                {entryMode === 'ferie'
+                  ? 'ore ferie'
+                  : entryMode === 'malattia'
+                  ? 'ore malattia'
+                  : 'ore lavorate'}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center pt-1">
-              <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
-                <div className="text-[10px] text-slate-400">
-                  Ore Notte{config.oraInizioNotte && config.oraFineNotte ? ` (${config.oraInizioNotte}-${config.oraFineNotte})` : ''}
+            {entryMode === 'turno' && (
+              <div className="grid grid-cols-3 gap-2 text-center pt-1">
+                <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
+                  <div className="text-[10px] text-slate-400">
+                    Ore Notte{config.oraInizioNotte && config.oraFineNotte ? ` (${config.oraInizioNotte}-${config.oraFineNotte})` : ''}
+                  </div>
+                  <div className="text-sm font-bold text-indigo-300">
+                    {previewShift.oreNotturne > 0
+                      ? `${previewShift.oreNotturne.toFixed(2)} h`
+                      : (previewShift.oreNotturneDifferite ?? 0) > 0
+                      ? `${previewShift.oreNotturneDifferite?.toFixed(2)} h (mese succ.)`
+                      : '0.00 h'}
+                  </div>
                 </div>
-                <div className="text-sm font-bold text-indigo-300">
-                  {previewShift.oreNotturne > 0
-                    ? `${previewShift.oreNotturne.toFixed(2)} h`
-                    : (previewShift.oreNotturneDifferite ?? 0) > 0
-                    ? `${previewShift.oreNotturneDifferite?.toFixed(2)} h (mese succ.)`
-                    : '0.00 h'}
-                </div>
-              </div>
 
-              <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
-                <div className="text-[10px] text-slate-400">Straordinario</div>
-                <div className="text-sm font-bold text-emerald-300">
-                  {previewShift.oreSupplementari > 0
-                    ? `${previewShift.oreSupplementari.toFixed(2)} h`
-                    : (previewShift.oreSupplementariDifferite ?? 0) > 0
-                    ? `${previewShift.oreSupplementariDifferite?.toFixed(2)} h (mese succ.)`
-                    : '0.00 h'}
+                <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
+                  <div className="text-[10px] text-slate-400">Straordinario</div>
+                  <div className="text-sm font-bold text-emerald-300">
+                    {previewShift.oreSupplementari > 0
+                      ? `${previewShift.oreSupplementari.toFixed(2)} h`
+                      : (previewShift.oreSupplementariDifferite ?? 0) > 0
+                      ? `${previewShift.oreSupplementariDifferite?.toFixed(2)} h (mese succ.)`
+                      : '0.00 h'}
+                  </div>
                 </div>
-              </div>
 
-              <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
-                <div className="text-[10px] text-slate-400">Tipo</div>
-                <div className="text-sm font-bold text-amber-300 capitalize">
-                  {previewShift.tipoGiorno === 'ferie' ? '🏖️ Ferie' : previewShift.tipoGiorno}
+                <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/50">
+                  <div className="text-[10px] text-slate-400">Tipo</div>
+                  <div className="text-sm font-bold text-amber-300 capitalize">
+                    {previewShift.tipoGiorno === 'ferie'
+                      ? '🏖️ Ferie'
+                      : previewShift.tipoGiorno === 'malattia'
+                      ? '🤒 Malattia'
+                      : previewShift.tipoGiorno}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div className="pt-2 flex items-center justify-between">
               <div>
                 <span className="text-[11px] text-slate-400">Retribuzione Lorda:</span>
-                <div className={`text-xl font-black ${entryMode === 'ferie' ? 'text-amber-400' : 'text-blue-400'}`}>
+                <div
+                  className={`text-xl font-black ${
+                    entryMode === 'ferie'
+                      ? 'text-amber-400'
+                      : entryMode === 'malattia'
+                      ? 'text-teal-400'
+                      : 'text-blue-400'
+                  }`}
+                >
                   + € {previewShift.guadagnoTotaleLordo.toFixed(2)}
                 </div>
               </div>
@@ -802,12 +961,17 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
             <button
               type="submit"
               form="shift-form"
-              className={`px-5 py-2.5 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                entryMode === 'spesa'
-                  ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/10'
+              disabled={Boolean(dayTypeConflict)}
+              className={`px-5 py-2.5 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1.5 ${
+                dayTypeConflict
+                  ? 'bg-slate-400 dark:bg-slate-700 text-slate-100 dark:text-slate-400 cursor-not-allowed shadow-none'
+                  : entryMode === 'spesa'
+                  ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/10 cursor-pointer'
                   : entryMode === 'ferie'
-                  ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/10'
-                  : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/10'
+                  ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/10 cursor-pointer'
+                  : entryMode === 'malattia'
+                  ? 'bg-teal-600 hover:bg-teal-700 shadow-teal-500/10 cursor-pointer'
+                  : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/10 cursor-pointer'
               }`}
             >
               <Check className="w-4 h-4" />
@@ -817,6 +981,8 @@ export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
                 ? 'Salva Modifiche'
                 : entryMode === 'ferie'
                 ? 'Registra Ferie'
+                : entryMode === 'malattia'
+                ? 'Registra Malattia'
                 : 'Aggiungi Turno'}
             </button>
           </div>

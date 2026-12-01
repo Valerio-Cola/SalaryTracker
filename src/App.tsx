@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ContractConfig, Shift, QuickTemplate, Expense, AppEvent } from './types';
+import { ContractConfig, Shift, QuickTemplate, Expense, AppEvent, CustomEventCategory } from './types';
 import {
   getStoredConfig,
   saveStoredConfig,
@@ -11,11 +11,13 @@ import {
   saveStoredExpenses,
   getStoredEvents,
   saveStoredEvents,
+  getStoredCustomCategories,
+  saveStoredCustomCategories,
   generateSampleShifts,
   generateSampleEvents,
   DEFAULT_CONFIG,
 } from './utils/storage';
-import { recalculateAllShifts } from './utils/calculator';
+import { recalculateAllShifts, checkDayTypeConflict } from './utils/calculator';
 import { exportDataToJson, exportShiftsToCsv, printMonthlyReport, exportShiftsToGoogleCalendar } from './utils/export';
 import { getSyncCredentials, pushToCloud, pullFromCloud } from './utils/syncService';
 
@@ -65,6 +67,7 @@ export default function App() {
   const [templates, setTemplates] = useState<QuickTemplate[]>(getStoredTemplates());
   const [expenses, setExpenses] = useState<Expense[]>(getStoredExpenses());
   const [events, setEvents] = useState<AppEvent[]>(() => getStoredEvents());
+  const [customCategories, setCustomCategories] = useState<CustomEventCategory[]>(() => getStoredCustomCategories());
 
   // Modalità calendario: 'shifts' (Turni di lavoro) | 'events' (Eventi)
   const [calendarContentMode, setCalendarContentMode] = useState<'shifts' | 'events'>(() => {
@@ -172,7 +175,8 @@ export default function App() {
     latestConfig: ContractConfig,
     latestShifts: Shift[],
     latestExpenses: Expense[],
-    latestEvents: AppEvent[]
+    latestEvents: AppEvent[],
+    latestCustomCategories: CustomEventCategory[] = customCategories
   ) => {
     const creds = getSyncCredentials();
     if (creds.autoSync && creds.workerUrl && creds.userKey && creds.passcode) {
@@ -182,6 +186,7 @@ export default function App() {
         templates,
         expenses: latestExpenses,
         events: latestEvents,
+        customCategories: latestCustomCategories,
       }).catch(() => {});
     }
   };
@@ -193,6 +198,7 @@ export default function App() {
     templates?: QuickTemplate[];
     expenses?: Expense[];
     events?: AppEvent[];
+    customCategories?: CustomEventCategory[];
   }) => {
     let activeConfig = config;
     if (data.config) {
@@ -216,6 +222,10 @@ export default function App() {
     if (data.events && Array.isArray(data.events)) {
       setEvents(data.events);
       saveStoredEvents(data.events);
+    }
+    if (data.customCategories && Array.isArray(data.customCategories)) {
+      setCustomCategories(data.customCategories);
+      saveStoredCustomCategories(data.customCategories);
     }
   };
 
@@ -259,12 +269,24 @@ export default function App() {
 
     const creds = getSyncCredentials();
     if (creds.autoSync && creds.workerUrl && creds.userKey && creds.passcode) {
-      pushToCloud(creds, { config: newConfig, shifts: updatedShifts, templates: activeTemplates, expenses, events }).catch(() => {});
+      pushToCloud(creds, { config: newConfig, shifts: updatedShifts, templates: activeTemplates, expenses, events, customCategories }).catch(() => {});
     }
   };
 
   // Salva (Aggiungi o Modifica) Turno
   const handleSaveShift = (shift: Shift) => {
+    const targetMode: 'turno' | 'ferie' | 'malattia' =
+      shift.tipoGiorno === 'ferie' || shift.isFerie
+        ? 'ferie'
+        : shift.tipoGiorno === 'malattia' || shift.isMalattia
+        ? 'malattia'
+        : 'turno';
+    const conflict = checkDayTypeConflict(shifts, shift.dataGrezza, targetMode, shift.id);
+    if (conflict) {
+      showNotification(conflict);
+      return;
+    }
+
     let updatedShifts: Shift[];
     const exists = shifts.some((s) => s.id === shift.id);
 
@@ -386,6 +408,12 @@ export default function App() {
     setIsEventFormOpen(true);
   };
 
+  const handleUpdateCustomCategories = (updatedCategories: CustomEventCategory[]) => {
+    setCustomCategories(updatedCategories);
+    saveStoredCustomCategories(updatedCategories);
+    checkAndAutoSync(config, shifts, expenses, events, updatedCategories);
+  };
+
   // Reset solo storico turni
   const handleResetShiftsOnly = () => {
     if (confirm('Vuoi davvero cancellare TUTTI i turni dallo storico? Le impostazioni della paga rimarranno salvate.')) {
@@ -481,6 +509,11 @@ export default function App() {
               setEvents(parsed.events);
               saveStoredEvents(parsed.events);
             }
+
+            if (parsed.customCategories && Array.isArray(parsed.customCategories)) {
+              setCustomCategories(parsed.customCategories);
+              saveStoredCustomCategories(parsed.customCategories);
+            }
             
             showNotification('Backup ripristinato con successo!');
           } else {
@@ -543,7 +576,7 @@ export default function App() {
         onExportCsv={() => exportShiftsToCsv(currentMonthShifts, formattedMonthTitle)}
         onPrintReport={() => printMonthlyReport(currentMonthShifts, config, formattedMonthTitle)}
         onExportGoogleCalendar={() => exportShiftsToGoogleCalendar(currentMonthShifts, formattedMonthTitle)}
-        onExportJson={() => exportDataToJson(config, shifts, expenses, events)}
+        onExportJson={() => exportDataToJson(config, shifts, expenses, events, customCategories)}
         onImportJson={handleImportJson}
         onGenerateSampleData={handleGenerateSampleData}
         hasShifts={shifts.length > 0}
@@ -644,6 +677,7 @@ export default function App() {
             events={events}
             monthTitle={formattedMonthTitle}
             currentMonthKey={currentMonthKey}
+            customCategories={customCategories}
             onOpenAddEvent={handleOpenAddEvent}
             onEditEvent={handleOpenEditEvent}
             onSwitchToShiftsView={() => {
@@ -756,6 +790,7 @@ export default function App() {
             shifts={shifts}
             expenses={expenses}
             events={events}
+            customCategories={customCategories}
             config={config}
             calendarContentMode={calendarContentMode}
             onToggleCalendarContentMode={setCalendarContentMode}
@@ -783,6 +818,7 @@ export default function App() {
         {activeTab === 'events' && (
           <EventsList
             events={events}
+            customCategories={customCategories}
             onEditEvent={handleOpenEditEvent}
             onDeleteEvent={handleDeleteEvent}
             onOpenAddEvent={handleOpenAddEvent}
@@ -842,7 +878,7 @@ export default function App() {
               const creds = getSyncCredentials();
               if (creds.autoSync && creds.workerUrl && creds.userKey && creds.passcode) {
                 const currentConfig = getStoredConfig();
-                pushToCloud(creds, { config: currentConfig, shifts, templates: newTemplates, expenses, events }).catch(() => {});
+                pushToCloud(creds, { config: currentConfig, shifts, templates: newTemplates, expenses, events, customCategories }).catch(() => {});
               }
             }}
           />
@@ -871,6 +907,8 @@ export default function App() {
             onDelete={handleDeleteEvent}
             eventToEdit={eventToEdit}
             initialDate={initialDateForEvent}
+            customCategories={customCategories}
+            onUpdateCustomCategories={handleUpdateCustomCategories}
           />
         )}
 
@@ -903,6 +941,7 @@ export default function App() {
             templates={templates}
             expenses={expenses}
             events={events}
+            customCategories={customCategories}
             onApplyCloudData={handleApplyCloudData}
             onShowNotification={showNotification}
             onOpenPrivacyModal={() => setIsPrivacyModalOpen(true)}

@@ -20,6 +20,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { resolveEventColor, resolveCategoryInfo } from '../utils/eventTheme';
+import { getStoredCustomCategories } from '../utils/storage';
 
 interface EventsSummaryCardProps {
   events: AppEvent[]; // All events
@@ -199,11 +200,12 @@ export const EventsSummaryCard: React.FC<EventsSummaryCardProps> = ({
   events,
   monthTitle,
   currentMonthKey,
-  customCategories = [],
+  customCategories,
   onOpenAddEvent,
   onEditEvent,
   onSwitchToShiftsView,
 }) => {
+  const activeCustomCategories = customCategories ?? getStoredCustomCategories();
   const todayIso = new Date().toISOString().split('T')[0];
 
   // Eventi del mese selezionato
@@ -334,7 +336,11 @@ export const EventsSummaryCard: React.FC<EventsSummaryCardProps> = ({
             <div className="mt-3 flex flex-wrap gap-1.5">
               {Object.keys(categoryCounts).length > 0 ? (
                 Object.entries(categoryCounts).map(([catKey, count]) => {
-                  const label = CATEGORY_LABEL_MAP[catKey as EventCategory] || catKey;
+                  const customMatch = activeCustomCategories.find((c) => c.id === catKey);
+                  const resolved = resolveCategoryInfo(catKey, activeCustomCategories);
+                  const label = customMatch
+                    ? customMatch.label
+                    : CATEGORY_LABEL_MAP[catKey as EventCategory] || resolved.label;
                   return (
                     <span
                       key={catKey}
@@ -383,7 +389,7 @@ export const EventsSummaryCard: React.FC<EventsSummaryCardProps> = ({
               const daysDiff = getDaysDifference(ev.data, todayIso);
               const countdown = getCountdownText(daysDiff);
               const colorTheme = resolveEventColor(ev.colore);
-              const catInfo = resolveCategoryInfo(ev.categoria, customCategories, ev.emoji);
+              const catInfo = resolveCategoryInfo(ev.categoria, activeCustomCategories, ev.emoji);
 
               return (
                 <div

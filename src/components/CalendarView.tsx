@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Shift, Expense, AppEvent, ContractConfig } from '../types';
+import { Shift, Expense, AppEvent, ContractConfig, CustomEventCategory } from '../types';
 import {
   Plus,
   Moon,
@@ -20,6 +20,7 @@ import {
 import { checkDayTypeInfo } from '../utils/holidays';
 import { COLOR_CLASSES } from './EventsSummaryCard';
 import { resolveCategoryInfo, resolveEventColor } from '../utils/eventTheme';
+import { getStoredCustomCategories } from '../utils/storage';
 import { SurchargeIcon } from '../utils/surchargeIcons';
 
 interface CalendarViewProps {
@@ -28,6 +29,7 @@ interface CalendarViewProps {
   shifts: Shift[];
   expenses?: Expense[];
   events?: AppEvent[];
+  customCategories?: CustomEventCategory[];
   config?: ContractConfig;
   calendarContentMode?: 'shifts' | 'events';
   onToggleCalendarContentMode?: (mode: 'shifts' | 'events') => void;
@@ -87,6 +89,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   shifts,
   expenses = [],
   events = [],
+  customCategories,
   config,
   calendarContentMode = 'shifts',
   onToggleCalendarContentMode,
@@ -98,9 +101,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onEditEvent,
   onMonthChange,
 }) => {
+  const activeCustomCategories = useMemo(
+    () => customCategories ?? getStoredCustomCategories(),
+    [customCategories]
+  );
   // Recupera le maggiorazioni orarie personalizzate attive per il turno
   const getShiftSurcharges = (s: Shift) => {
-    if (s.tipoGiorno === 'ferie' || s.isFerie || s.oreTotali <= 0) return [];
+    if (s.tipoGiorno === 'ferie' || s.isFerie || s.tipoGiorno === 'malattia' || s.isMalattia || s.oreTotali <= 0) return [];
     if (config?.maggiorazioniOrariePersonalizzate && config.maggiorazioniOrariePersonalizzate.length > 0) {
       const list = config.maggiorazioniOrariePersonalizzate.filter(
         (m) => m.applicaDefault || (s.maggiorazioniOrarieAttive && s.maggiorazioniOrarieAttive.includes(m.id))
@@ -371,7 +378,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
               {activeContentMode === 'events'
                 ? 'Tocca un giorno per inserire o gestire appuntamenti ed eventi personali o di lavoro'
-                : 'Tocca un giorno per registrare un turno di lavoro o ferie'}
+                : 'Tocca un giorno per registrare un turno di lavoro, ferie o malattia'}
             </p>
           </div>
         </div>
@@ -537,7 +544,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <div
                   key={day.dateIso}
                   onClick={() => handleDayClick(day.dateIso)}
-                  className={`p-2 sm:p-2.5 lg:p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between group min-w-0 ${
+                  className={`p-2 sm:p-2.5 lg:p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-start group min-w-0 ${
                     isToday
                       ? activeContentMode === 'events'
                         ? 'border-purple-500 bg-purple-50/50 dark:bg-purple-950/40 ring-2 ring-purple-400/30 shadow-xs'
@@ -626,7 +633,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {/* Eventi del Giorno */}
                         {day.dayEvents.map((ev) => {
                           const colorTheme = resolveEventColor(ev.colore);
-                          const catInfo = resolveCategoryInfo(ev.categoria, [], ev.emoji);
+                          const catInfo = resolveCategoryInfo(ev.categoria, activeCustomCategories, ev.emoji);
                           const eventTimeStr = ev.tuttoIlGiorno
                             ? ''
                             : ev.oraInizio
@@ -722,6 +729,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {/* Lista Turni del Giorno */}
                         {day.dayShifts.map((s) => {
                           const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+                          const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
+                          const isAbsence = isFerie || isMalattia;
                           return (
                             <div
                               key={s.id}
@@ -732,12 +741,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className={`p-2 rounded-xl border shadow-2xs transition-all text-left cursor-pointer ${
                                 isFerie
                                   ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 hover:border-amber-400'
+                                  : isMalattia
+                                  ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-200 dark:border-teal-800 hover:border-teal-400'
                                   : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                               }`}
                             >
-                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                              <div
+                                className={`text-xs font-bold ${
+                                  isFerie
+                                    ? 'text-amber-950 dark:text-amber-200'
+                                    : isMalattia
+                                    ? 'text-teal-950 dark:text-teal-200'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
                                 {isFerie ? (
                                   <span>🏖️ Ferie ({s.oreTotali}h)</span>
+                                ) : isMalattia ? (
+                                  <span>🤒 Malattia ({s.oreTotali}h)</span>
                                 ) : (
                                   <span>{s.orarioInizio}-{s.orarioFine}</span>
                                 )}
@@ -748,7 +769,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 </span>
 
                                 <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                                  {!isFerie && (
+                                  {!isAbsence && (
                                     <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700/80 text-slate-800 dark:text-slate-200 font-semibold text-[10px] sm:text-xs flex items-center gap-0.5">
                                       <Coins className="w-2.5 h-2.5" /> {s.oreTotali}h
                                     </span>
@@ -779,14 +800,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     </span>
                                   ) : null}
 
-                                  {(s.tipoGiorno === 'festivo' || (isHoliday && !isFerie)) && (
+                                  {(s.tipoGiorno === 'festivo' || (isHoliday && !isAbsence)) && (
                                     <span className="px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/90 text-rose-950 dark:text-rose-200 font-bold text-[10px] sm:text-xs">
                                       Festivo
                                     </span>
                                   )}
 
                                   {/* Targhette Maggiorazioni Personalizzate */}
-                                  {!isFerie &&
+                                  {!isAbsence &&
                                     getShiftSurcharges(s).map((m) => (
                                       <span
                                         key={m.id}
@@ -884,7 +905,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     key={cell.dateIso}
                     onClick={() => handleDayClick(cell.dateIso!)}
                     title={isHoliday ? `Festività: ${dayInfo.holidayName}` : undefined}
-                    className={`min-h-[90px] sm:min-h-[115px] h-auto p-1.5 sm:p-2.5 rounded-xl border cursor-pointer relative flex flex-col justify-between group min-w-0 transition-colors ${
+                    className={`min-h-[90px] sm:min-h-[115px] h-auto p-1.5 sm:p-2.5 rounded-xl border cursor-pointer relative flex flex-col justify-start group min-w-0 transition-colors ${
                       isToday
                         ? activeContentMode === 'events'
                           ? 'border-purple-500 bg-purple-50/40 dark:bg-purple-950/50 ring-2 ring-purple-400/30'
@@ -966,7 +987,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <div className="space-y-1.5 mt-1">
                         {cell.dayEvents?.map((ev) => {
                           const colorTheme = resolveEventColor(ev.colore);
-                          const catInfo = resolveCategoryInfo(ev.categoria, [], ev.emoji);
+                          const catInfo = resolveCategoryInfo(ev.categoria, activeCustomCategories, ev.emoji);
                           const eventTimeStr = ev.tuttoIlGiorno
                             ? ''
                             : ev.oraInizio
@@ -1057,6 +1078,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                         {cell.dayShifts?.map((s) => {
                           const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+                          const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
+                          const isAbsence = isFerie || isMalattia;
                           return (
                             <div
                               key={s.id}
@@ -1067,6 +1090,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className={`p-1.5 sm:p-2 rounded-xl border shadow-2xs transition-colors text-left min-w-0 ${
                                 isFerie
                                   ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 hover:border-amber-400'
+                                  : isMalattia
+                                  ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-200 dark:border-teal-800 hover:border-teal-400'
                                   : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                               }`}
                             >
@@ -1074,11 +1099,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 className={`text-xs sm:text-sm font-bold leading-tight ${
                                   isFerie
                                     ? 'text-amber-950 dark:text-amber-200 flex items-center gap-1'
+                                    : isMalattia
+                                    ? 'text-teal-950 dark:text-teal-200 flex items-center gap-1'
                                     : 'text-slate-900 dark:text-slate-100 font-mono'
                                 }`}
                               >
                                 {isFerie ? (
                                   <span>🏖️ Ferie ({s.oreTotali}h)</span>
+                                ) : isMalattia ? (
+                                  <span>🤒 Malattia ({s.oreTotali}h)</span>
                                 ) : (
                                   <span>
                                     {s.orarioInizio}-{s.orarioFine}
@@ -1092,7 +1121,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 </span>
 
                                 <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                                  {!isFerie && (
+                                  {!isAbsence && (
                                     <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700/80 text-slate-800 dark:text-slate-200 font-semibold text-[10px] sm:text-xs flex items-center gap-0.5">
                                       <Coins className="w-2.5 h-2.5" /> {s.oreTotali}h
                                     </span>
@@ -1130,7 +1159,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   )}
 
                                   {/* Targhette Maggiorazioni Personalizzate */}
-                                  {!isFerie &&
+                                  {!isAbsence &&
                                     getShiftSurcharges(s).map((m) => (
                                       <span
                                         key={m.id}

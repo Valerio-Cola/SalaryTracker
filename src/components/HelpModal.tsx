@@ -507,6 +507,15 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                     </code>
                   </p>
                 </div>
+
+                <div className="p-3.5 bg-teal-50/70 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800 space-y-1.5">
+                  <div className="font-bold text-teal-950 dark:text-teal-200">
+                    4. Giorni di Malattia (🤒)
+                  </div>
+                  <p className="text-[11px] text-teal-900/90 dark:text-teal-300/90">
+                    Selezionando la scheda <strong>Malattia</strong> puoi inserire le ore che avresti dovuto lavorare quel giorno: vengono pagate esclusivamente con la <strong>paga base oraria</strong> (senza maggiorazioni notturne, festive o straordinari), concorrono comunque al conteggio degli <strong>straordinari settimanali</strong> e non scalano il saldo ferie.
+                  </p>
+                </div>
               </div>
             </div>
           )}

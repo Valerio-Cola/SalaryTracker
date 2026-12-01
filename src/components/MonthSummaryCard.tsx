@@ -51,10 +51,13 @@ export const MonthSummaryCard: React.FC<MonthSummaryCardProps> = ({
   // Ore mese corrente
   const totalOre = shifts.reduce((acc, curr) => acc + curr.oreTotali, 0);
   const totalOreLavorate = shifts
-    .filter((s) => s.tipoGiorno !== 'ferie' && !s.isFerie)
+    .filter((s) => s.tipoGiorno !== 'ferie' && !s.isFerie && s.tipoGiorno !== 'malattia' && !s.isMalattia)
     .reduce((acc, curr) => acc + curr.oreTotali, 0);
   const totalOreFerie = shifts
     .filter((s) => s.tipoGiorno === 'ferie' || s.isFerie)
+    .reduce((acc, curr) => acc + curr.oreTotali, 0);
+  const totalOreMalattia = shifts
+    .filter((s) => s.tipoGiorno !== 'ferie' && !s.isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia))
     .reduce((acc, curr) => acc + curr.oreTotali, 0);
   const totalFerieCountMese = shifts.filter((s) => s.tipoGiorno === 'ferie' || s.isFerie).length;
 
@@ -66,7 +69,14 @@ export const MonthSummaryCard: React.FC<MonthSummaryCardProps> = ({
   const oreSupplementariRiportate = shifts.reduce((acc, curr) => acc + (curr.oreSupplementariRiportate || 0), 0);
   const totalSupplementari = Number((oreSupplementariMese + oreSupplementariRiportate).toFixed(2));
   const totalFestivoOre = shifts
-    .filter((s) => (s.tipoGiorno === 'domenica' || s.tipoGiorno === 'festivo') && s.tipoGiorno !== 'ferie' && !s.isFerie)
+    .filter(
+      (s) =>
+        (s.tipoGiorno === 'domenica' || s.tipoGiorno === 'festivo') &&
+        s.tipoGiorno !== 'ferie' &&
+        !s.isFerie &&
+        s.tipoGiorno !== 'malattia' &&
+        !s.isMalattia
+    )
     .reduce((acc, curr) => acc + curr.oreTotali, 0);
 
   const totalBase = shifts.reduce((acc, curr) => acc + curr.guadagnoBase, 0);
@@ -86,6 +96,8 @@ export const MonthSummaryCard: React.FC<MonthSummaryCardProps> = ({
           (s) =>
             s.tipoGiorno !== 'ferie' &&
             !s.isFerie &&
+            s.tipoGiorno !== 'malattia' &&
+            !s.isMalattia &&
             (m.applicaDefault || (s.maggiorazioniOrarieAttive && s.maggiorazioniOrarieAttive.includes(m.id)))
         );
         const ore = activeShifts.reduce((acc, curr) => acc + curr.oreTotali, 0);
@@ -292,12 +304,25 @@ export const MonthSummaryCard: React.FC<MonthSummaryCardProps> = ({
       {/* Progress Bar target ore */}
       <div className="space-y-1.5">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center text-xs sm:text-sm gap-1">
-          <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+          <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
             <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
             Ore Totali: <strong className="text-slate-900 dark:text-white font-black">{totalOre.toFixed(2)} h</strong>
-            {totalOreFerie > 0 && (
+            {(totalOreFerie > 0 || totalOreMalattia > 0) && (
               <span className="text-xs font-normal text-slate-600 dark:text-slate-400">
-                ({totalOreLavorate.toFixed(1)}h lavoro + <strong className="text-amber-700 dark:text-amber-300 font-bold">{totalOreFerie.toFixed(1)}h ferie</strong>)
+                ({totalOreLavorate.toFixed(1)}h lavoro
+                {totalOreFerie > 0 && (
+                  <>
+                    {' + '}
+                    <strong className="text-amber-700 dark:text-amber-300 font-bold">{totalOreFerie.toFixed(1)}h ferie</strong>
+                  </>
+                )}
+                {totalOreMalattia > 0 && (
+                  <>
+                    {' + '}
+                    <strong className="text-teal-700 dark:text-teal-300 font-bold">{totalOreMalattia.toFixed(1)}h malattia</strong>
+                  </>
+                )}
+                )
               </span>
             )}
           </span>
@@ -336,7 +361,10 @@ export const MonthSummaryCard: React.FC<MonthSummaryCardProps> = ({
             </div>
           </div>
           <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-2 font-bold text-right">
-            {totalOre.toFixed(1)}h {totalOreFerie > 0 ? `(incluso ${totalOreFerie.toFixed(1)}h ferie)` : ''} × €{config.pagaBaseOraria.toFixed(2)}/h
+            {totalOre.toFixed(1)}h
+            {totalOreFerie > 0 ? ` (incluso ${totalOreFerie.toFixed(1)}h ferie)` : ''}
+            {totalOreMalattia > 0 ? ` (${Number(totalOreMalattia.toFixed(2))}h Malattia)` : ''}{' '}
+            × €{config.pagaBaseOraria.toFixed(2)}/h
           </div>
         </div>
 

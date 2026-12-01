@@ -65,6 +65,8 @@ export const ShiftList: React.FC<ShiftListProps> = ({
       <div className="space-y-2.5">
         {sortedShifts.map((s) => {
           const isFerie = s.tipoGiorno === 'ferie' || s.isFerie;
+          const isMalattia = !isFerie && (s.tipoGiorno === 'malattia' || s.isMalattia);
+          const isAbsence = isFerie || isMalattia;
           const isExpanded = expandedId === s.id;
           const dateObj = new Date(s.dataGrezza + 'T00:00:00');
           const dateFormatted = dateObj.toLocaleDateString('it-IT', {
@@ -81,6 +83,10 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                   ? isExpanded
                     ? 'border-amber-300 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/30 shadow-xs'
                     : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/10 dark:bg-amber-950/20 hover:border-amber-300'
+                  : isMalattia
+                  ? isExpanded
+                    ? 'border-teal-300 dark:border-teal-700 bg-teal-50/30 dark:bg-teal-950/30 shadow-xs'
+                    : 'border-teal-200 dark:border-teal-900/60 bg-teal-50/10 dark:bg-teal-950/20 hover:border-teal-300'
                   : isExpanded
                   ? 'border-blue-300 dark:border-blue-700 bg-blue-50/20 dark:bg-blue-950/20 shadow-xs'
                   : 'border-slate-200 dark:border-slate-800 hover:border-blue-200 dark:hover:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50/50 dark:hover:bg-slate-800/40'
@@ -95,6 +101,8 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                   <div className={`w-12 h-12 rounded-xl font-bold flex flex-col items-center justify-center shrink-0 border text-center leading-tight ${
                     isFerie
                       ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                      : isMalattia
+                      ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-900 dark:text-teal-200 border-teal-300 dark:border-teal-700'
                       : 'bg-blue-50 dark:bg-slate-800 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-slate-700'
                   }`}>
                     <span className="text-sm font-black">{dateObj.getDate()}</span>
@@ -113,17 +121,22 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                           🏖️ Ferie / ROL
                         </span>
                       )}
-                      {!isFerie && s.tipoGiorno === 'domenica' && (
+                      {isMalattia && (
+                        <span className="px-2.5 py-0.5 rounded-lg bg-teal-100 dark:bg-teal-900/80 text-teal-900 dark:text-teal-200 text-xs font-bold">
+                          🤒 Malattia
+                        </span>
+                      )}
+                      {!isAbsence && s.tipoGiorno === 'domenica' && (
                         <span className="px-2.5 py-0.5 rounded-lg bg-blue-100 dark:bg-blue-950/80 text-blue-900 dark:text-blue-300 text-xs font-bold">
                           Domenica
                         </span>
                       )}
-                      {!isFerie && s.tipoGiorno === 'festivo' && (
+                      {!isAbsence && s.tipoGiorno === 'festivo' && (
                         <span className="px-2.5 py-0.5 rounded-lg bg-rose-100 dark:bg-rose-950/80 text-rose-900 dark:text-rose-300 text-xs font-bold">
                           {s.nomeFestivita || 'Festività'}
                         </span>
                       )}
-                      {!isFerie &&
+                      {!isAbsence &&
                         config?.maggiorazioniOrariePersonalizzate &&
                         config.maggiorazioniOrariePersonalizzate
                           .filter(
@@ -147,6 +160,10 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                       {isFerie ? (
                         <span className="font-semibold text-amber-800 dark:text-amber-300">
                           {s.oreTotali.toFixed(2)} h di ferie retribuite
+                        </span>
+                      ) : isMalattia ? (
+                        <span className="font-semibold text-teal-800 dark:text-teal-300">
+                          {s.oreTotali.toFixed(2)} h di malattia retribuite (solo paga base)
                         </span>
                       ) : (
                         <>
@@ -183,7 +200,7 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                         onEditShift(s);
                       }}
                       className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                      title={isFerie ? "Modifica ferie" : "Modifica turno"}
+                      title={isFerie ? "Modifica ferie" : isMalattia ? "Modifica malattia" : "Modifica turno"}
                     >
                       <Edit2 className="w-4.5 h-4.5" />
                     </button>
@@ -191,12 +208,20 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (confirm(isFerie ? 'Sei sicuro di voler eliminare questa registrazione di ferie?' : 'Sei sicuro di voler eliminare questo turno?')) {
+                        if (
+                          confirm(
+                            isFerie
+                              ? 'Sei sicuro di voler eliminare questa registrazione di ferie?'
+                              : isMalattia
+                              ? 'Sei sicuro di voler eliminare questa registrazione di malattia?'
+                              : 'Sei sicuro di voler eliminare questo turno?'
+                          )
+                        ) {
                           onDeleteShift(s.id);
                         }
                       }}
                       className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                      title={isFerie ? "Elimina ferie" : "Elimina turno"}
+                      title={isFerie ? "Elimina ferie" : isMalattia ? "Elimina malattia" : "Elimina turno"}
                     >
                       <Trash2 className="w-4.5 h-4.5" />
                     </button>
@@ -207,7 +232,7 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                 </div>
               </div>
 
-              {/* Dettaglio Espanso del Turno o Ferie */}
+              {/* Dettaglio Espanso del Turno, Ferie o Malattia */}
               {isExpanded && (
                 <div className="px-4 pb-4 pt-2 border-t border-slate-200/60 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3">
                   {isFerie ? (
@@ -219,6 +244,17 @@ export const ShiftList: React.FC<ShiftListProps> = ({
                         • Retribuzione Base: <strong>{s.oreTotali}h × paga oraria = €{s.guadagnoBase.toFixed(2)} lordo</strong>.
                         <br />
                         • <strong>Monte Ore</strong>: Questa giornata copre {s.oreTotali} ore per il conteggio settimanale, agevolando lo scatto di straordinari nei turni lavorati nella stessa settimana.
+                      </p>
+                    </div>
+                  ) : isMalattia ? (
+                    <div className="p-3 bg-teal-50 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800 text-xs sm:text-sm text-teal-950 dark:text-teal-200 space-y-1">
+                      <div className="font-bold flex items-center gap-1.5 text-sm">
+                        <span>🤒 Dettaglio Giorno di Malattia:</span>
+                      </div>
+                      <p className="text-xs sm:text-sm leading-relaxed">
+                        • Solo Paga Base: <strong>{s.oreTotali}h × paga oraria = €{s.guadagnoBase.toFixed(2)} lordo</strong> (nessuna maggiorazione notturna, festiva o straordinario).
+                        <br />
+                        • <strong>Conteggio Straordinari</strong>: Questa giornata copre {s.oreTotali} ore nel monte ore settimanale, concorrendo al calcolo degli straordinari dei turni lavorati nella stessa settimana.
                       </p>
                     </div>
                   ) : (

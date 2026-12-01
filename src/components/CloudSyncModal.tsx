@@ -31,7 +31,7 @@ import {
   deleteAccountFromCloud,
 } from '../utils/syncService';
 import { DEFAULT_CONFIG, DEFAULT_TEMPLATES } from '../utils/storage';
-import { ContractConfig, Shift, QuickTemplate, Expense, AppEvent } from '../types';
+import { ContractConfig, Shift, QuickTemplate, Expense, AppEvent, CustomEventCategory } from '../types';
 import { TurnstileWidget, TurnstileWidgetRef } from './TurnstileWidget';
 import { useModalAnimation } from '../utils/useModalAnimation';
 
@@ -151,7 +151,8 @@ interface CloudSyncModalProps {
   templates: QuickTemplate[];
   expenses?: Expense[];
   events?: AppEvent[];
-  onApplyCloudData: (data: { config?: ContractConfig; shifts?: Shift[]; templates?: QuickTemplate[]; expenses?: Expense[]; events?: AppEvent[] }) => void;
+  customCategories?: CustomEventCategory[];
+  onApplyCloudData: (data: { config?: ContractConfig; shifts?: Shift[]; templates?: QuickTemplate[]; expenses?: Expense[]; events?: AppEvent[]; customCategories?: CustomEventCategory[] }) => void;
   onShowNotification: (msg: string) => void;
   onOpenPrivacyModal?: () => void;
 }
@@ -164,6 +165,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   templates,
   expenses = [],
   events = [],
+  customCategories = [],
   onApplyCloudData,
   onShowNotification,
   onOpenPrivacyModal,
@@ -371,7 +373,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         );
       } else {
         // Se l'utente non ha ancora dati salvati nel cloud, carica quelli locali attuali
-        const pushRes = await pushToCloud(credsToTest, { config, shifts, templates, expenses, events });
+        const pushRes = await pushToCloud(credsToTest, { config, shifts, templates, expenses, events, customCategories });
         if (pushRes.success) {
           const finalCreds = { ...credsToTest, lastSyncedAt: pushRes.updatedAt };
           saveSyncCredentials(finalCreds);
@@ -416,7 +418,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       setStatusMessage({ type: 'success', text: 'Sincronizzazione completata! Dati aggiornati dal cloud.' });
       onShowNotification('Dati sincronizzati dal cloud!');
     } else if (res.success) {
-      const pushRes = await pushToCloud(creds, { config, shifts, templates, expenses, events });
+      const pushRes = await pushToCloud(creds, { config, shifts, templates, expenses, events, customCategories });
       if (pushRes.success) {
         const updatedCreds = { ...creds, lastSyncedAt: pushRes.updatedAt };
         saveSyncCredentials(updatedCreds);
